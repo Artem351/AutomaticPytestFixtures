@@ -1,0 +1,17 @@
+[MASTER]
+# Check parameters in docstrings
+load-plugins=pylint.extensions.docparams
+
+# Exclude folders that don't need to be checked
+ignore=venv,.tox,.git,__pycache__
+
+[FORMAT]
+max-line-length=88
+
+[DESIGN]
+# Increase limits so Pylint doesn't complain about complex (but necessary) functions
+max-args=10
+max-locals=20
+
+[BASIC]
+good-names=i,j,k,e,x,y,_,df
