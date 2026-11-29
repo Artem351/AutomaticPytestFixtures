@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Optional
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 class Layer(str, Enum):
@@ -14,6 +14,8 @@ class Layer(str, Enum):
 
 
 LAYER_ORDER = {Layer.hardware: 0, Layer.linux: 1}
+Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Seconds = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
 
 
 class _Strict(BaseModel):
@@ -22,27 +24,27 @@ class _Strict(BaseModel):
 
 
 class DutConfig(_Strict):
-    type: str
+    type: Identifier
 
 
 class StageConfig(_Strict):
     layer: Layer
-    type: str
+    type: Identifier
     params: dict[str, Any] = Field(default_factory=dict)
 
 
 class Timeouts(_Strict):
     """Секунды. Значения по умолчанию из СРС. Пока только хранятся, принудительно не применяются."""
-    command: float = 30.0
-    step: float = 300.0
-    cleanup: float = 60.0
-    group: Optional[float] = None
+    command: Seconds = 30.0
+    step: Seconds = 300.0
+    cleanup: Seconds = 60.0
+    group: Seconds | None = None
 
 
 class Config(_Strict):
     dut: DutConfig
     stages: list[StageConfig] = Field(min_length=1)
-    tests: list[str] = Field(min_length=1)
+    tests: list[Identifier] = Field(min_length=1)
     timeouts: Timeouts = Field(default_factory=Timeouts)
 
     @model_validator(mode="after")

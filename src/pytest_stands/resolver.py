@@ -48,10 +48,16 @@ def build_plan(config: Config) -> list[PlannedStage]:
         for req in cls.requires:
             if req not in seen:
                 errors.append(f"этап #{i} '{st.type}' требует '{req}' раньше в списке этапов")
+        if st.type in seen:
+            errors.append(f"этап #{i} '{st.type}': тип этапа уже указан")
+        if st.type == "qemu" and config.dut.type != "qemu":
+            errors.append(f"этап #{i} 'qemu' требует dut.type: qemu")
         seen.add(st.type)
         if params is not None:
             plan.append(PlannedStage(index=i, cls=cls, params=params))
 
+    if config.dut.type == "qemu" and "qemu" not in seen:
+        errors.append("dut.type: qemu требует этап 'qemu'")
     if errors:
         raise PlanError("\n".join(errors))
     return plan
