@@ -30,6 +30,7 @@ class DutConfig(_Strict):
 class StageConfig(_Strict):
     layer: Layer
     type: Identifier
+    name: Identifier | None = None  # ключ в фикстуре stands; по умолчанию тип этапа
     params: dict[str, Any] = Field(default_factory=dict)
 
 

@@ -19,6 +19,7 @@ class PlannedStage:
     index: int
     cls: type[Stage]
     params: StageParams
+    name: str  # ключ в фикстуре stands
 
     @property
     def fixture_name(self) -> str:
@@ -30,6 +31,7 @@ def build_plan(config: Config) -> list[PlannedStage]:
     errors: list[str] = []
     plan: list[PlannedStage] = []
     seen: set[str] = set()
+    names: set[str] = set()
 
     for i, st in enumerate(config.stages):
         cls = get_stage(st.type)
@@ -48,16 +50,22 @@ def build_plan(config: Config) -> list[PlannedStage]:
         for req in cls.requires:
             if req not in seen:
                 errors.append(f"этап #{i} '{st.type}' требует '{req}' раньше в списке этапов")
-        if st.type in seen:
+        if cls.unique and st.type in seen:
             errors.append(f"этап #{i} '{st.type}': тип этапа уже указан")
-        if st.type == "qemu" and config.dut.type != "qemu":
-            errors.append(f"этап #{i} 'qemu' требует dut.type: qemu")
+        if cls.dut_types and config.dut.type not in cls.dut_types:
+            errors.append(f"этап #{i} '{st.type}' требует dut.type: {' или '.join(cls.dut_types)}")
+        name = st.name or st.type
+        if name in names:
+            errors.append(f"этап #{i} '{st.type}': имя '{name}' уже занято, задайте другое в поле name")
+        names.add(name)
         seen.add(st.type)
         if params is not None:
-            plan.append(PlannedStage(index=i, cls=cls, params=params))
+            plan.append(PlannedStage(index=i, cls=cls, params=params, name=name))
 
-    if config.dut.type == "qemu" and "qemu" not in seen:
-        errors.append("dut.type: qemu требует этап 'qemu'")
+    # dut.type, под который есть свои этапы, требует хотя бы один из них
+    owners = [n for n in stage_names() if config.dut.type in get_stage(n).dut_types]
+    if owners and not seen.intersection(owners):
+        errors.append(f"dut.type: {config.dut.type} требует один из этапов: {owners}")
     if errors:
         raise PlanError("\n".join(errors))
     return plan
