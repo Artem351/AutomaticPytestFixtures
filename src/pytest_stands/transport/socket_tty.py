@@ -26,6 +26,8 @@ class SocketTty(Tty):
         self._sock = None
 
     def _send(self, data: bytes) -> None:
+        # тайм-аут, оставшийся от последнего _recv, не должен обрывать запись
+        self._sock.settimeout(None)
         try:
             self._sock.sendall(data)
         except OSError as e:

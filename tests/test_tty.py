@@ -1,5 +1,7 @@
 import re
 import socket
+import threading
+import time
 
 import pytest
 
@@ -84,6 +86,29 @@ def test_read_until_timeout_keeps_received_data(tty):
     with pytest.raises(TtyTimeout):
         tty.read_until(b"never", timeout=0.3)
     assert tty.read(timeout=1) == b"$ "
+
+
+def test_write_not_limited_by_read_timeout():
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    received = bytearray()
+
+    def drain():
+        conn, _ = server.accept()
+        time.sleep(0.3)  # пока сервер не читает, буфер отправки клиента заполняется
+        while chunk := conn.recv(1 << 20):
+            received.extend(chunk)
+
+    thread = threading.Thread(target=drain, daemon=True)
+    thread.start()
+    with SocketTty("127.0.0.1", server.getsockname()[1]) as t:
+        with pytest.raises(TtyTimeout):
+            t.read(timeout=0)
+        assert t.write(b"x" * 5_000_000) == 5_000_000
+    thread.join(timeout=5)
+    server.close()
+    assert len(received) == 5_000_000
 
 
 def test_remote_close_is_tty_closed(tty):
