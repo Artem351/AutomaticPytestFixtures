@@ -79,8 +79,8 @@ def test_all_errors_reported_at_once(tmp_path):
     with pytest.raises(PlanError) as e:
         plan_of(tmp_path, text)
         assert "count" in str(e.value) and "file_name" in str(e.value)
-
-
+        
+        
 SERVICES = """
 dut: {type: mock}
 stages:
