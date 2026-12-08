@@ -17,13 +17,13 @@ class PlanError(Exception):
 @dataclass(frozen=True)
 class PlannedStage:
     index: int
-    cls: type[Stage]
+    stInfo: type[Stage] # information about stage
     params: StageParams
     name: str  # ключ в фикстуре stands
 
     @property
     def fixture_name(self) -> str:
-        return f"stage_{self.index}_{self.cls.name}"
+        return f"stage_{self.index}_{self.stInfo.name}"
 
 
 def build_plan(config: Config) -> list[PlannedStage]:
@@ -34,33 +34,33 @@ def build_plan(config: Config) -> list[PlannedStage]:
     names: set[str] = set()
 
     for i, st in enumerate(config.stages):
-        cls = get_stage(st.type)
-        if cls is None:
+        st_info = get_stage(st.type) #information about current stage
+        if st_info is None:
             errors.append(f"этап #{i} '{st.type}': такого этапа нет. Доступны: {stage_names()}")
             continue
-        if cls.layer != st.layer:
-            errors.append(f"этап #{i} '{st.type}': это слой {cls.layer.value}, а в конфиге указан {st.layer.value}")
+        if st_info.layer != st.layer:
+            errors.append(f"этап #{i} '{st.type}': это слой {st_info.layer.value}, а в конфиге указан {st.layer.value}")
         try:
-            params = cls.params_model.model_validate(st.params)
+            params = st_info.params_model.model_validate(st.params)
         except ValidationError as e:
             for err in e.errors():
                 loc = ".".join(str(x) for x in err["loc"]) or "params"
                 errors.append(f"этап #{i} '{st.type}', параметр {loc}: {err['msg']}")
             params = None
-        for req in cls.requires:
+        for req in st_info.requires:
             if req not in seen:
                 errors.append(f"этап #{i} '{st.type}' требует '{req}' раньше в списке этапов")
-        if cls.unique and st.type in seen:
+        if st_info.unique and st.type in seen:
             errors.append(f"этап #{i} '{st.type}': тип этапа уже указан")
-        if cls.dut_types and config.dut.type not in cls.dut_types:
-            errors.append(f"этап #{i} '{st.type}' требует dut.type: {' или '.join(cls.dut_types)}")
+        if st_info.dut_types and config.dut.type not in st_info.dut_types:
+            errors.append(f"этап #{i} '{st.type}' требует dut.type: {' или '.join(st_info.dut_types)}")
         name = st.name or st.type
         if name in names:
             errors.append(f"этап #{i} '{st.type}': имя '{name}' уже занято, задайте другое в поле name")
         names.add(name)
         seen.add(st.type)
         if params is not None:
-            plan.append(PlannedStage(index=i, cls=cls, params=params, name=name))
+            plan.append(PlannedStage(index=i, cls=st_info, params=params, name=name))
 
     # dut.type, под который есть свои этапы, требует хотя бы один из них
     owners = [n for n in stage_names() if config.dut.type in get_stage(n).dut_types]
