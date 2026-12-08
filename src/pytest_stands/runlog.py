@@ -14,6 +14,7 @@ class RunLog:
         self.directory = directory
         directory.mkdir(parents=True, exist_ok=True)
         self.path = directory / "run.log"
+        self.remove_on_success: list[Path] = []
 
     @classmethod
     def create(cls, base: str | Path) -> "RunLog":

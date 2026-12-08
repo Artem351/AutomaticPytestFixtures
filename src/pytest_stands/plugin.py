@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -87,7 +86,7 @@ class StandsRuntime:
         """Поднимает этапы строго в порядке конфига. Teardown pytest делает в обратном порядке."""
         stages = {}
         for planned in self.plan:
-            stages[planned.cls.name] = request.getfixturevalue(planned.fixture_name)
+            stages[planned.name] = request.getfixturevalue(planned.fixture_name)
         return stages
 
     @pytest.fixture(scope="session")
@@ -142,4 +141,16 @@ class StandsRuntime:
             self.log.event("test.passed", test=item.nodeid)
 
     def pytest_sessionfinish(self, session, exitstatus):
-        self.log.event("session.finish", exitstatus=int(exitstatus))
+        """Clean up successful run artifacts and record the final exit status."""
+        if exitstatus == pytest.ExitCode.OK:
+            for path in self.log.remove_on_success:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as exc:
+                    self.log.event("artifact.cleanup.failed", path=path, error=repr(exc))
+                    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+                    session.config.issue_config_time_warning(
+                        pytest.PytestWarning(f"pytest-stands: не удалось удалить {path}: {exc}"),
+                        stacklevel=2,
+                    )
+        self.log.event("session.finish", exitstatus=int(session.exitstatus))

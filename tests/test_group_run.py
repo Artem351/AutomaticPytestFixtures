@@ -103,3 +103,22 @@ def test_tests_selected_and_ordered_by_config(pytester):
 def test_without_config_plugin_is_inert(pytester):
     pytester.makepyfile("def test_x():\n    assert True\n")
     pytester.runpytest_subprocess().assert_outcomes(passed=1)
+
+
+def test_stands_keys_are_stage_names(pytester):
+    pytester.makepyfile(test_group="""
+def test_a(stands):
+    assert set(stands) == {"mock_power", "mock_linux", "web", "db"}
+    assert stands["db"].params.name == "db"
+""")
+    pytester.makefile(".yaml", stand="""
+dut: {type: mock}
+stages:
+  - {layer: hardware, type: mock_power}
+  - {layer: linux, type: mock_linux, params: {file_name: a}}
+  - {layer: linux, type: mock_service, name: web, params: {name: web}}
+  - {layer: linux, type: mock_service, name: db, params: {name: db}}
+tests: [test_group.py::test_a]
+""")
+    result = pytester.runpytest_subprocess("--stands-config=stand.yaml", "--stands-artifacts=art")
+    result.assert_outcomes(passed=1)
