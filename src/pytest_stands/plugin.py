@@ -86,7 +86,7 @@ class StandsRuntime:
         """Поднимает этапы строго в порядке конфига. Teardown pytest делает в обратном порядке."""
         stages = {}
         for planned in self.plan:
-            stages[planned.cls.name] = request.getfixturevalue(planned.fixture_name)
+            stages[planned.name] = request.getfixturevalue(planned.fixture_name)
         return stages
 
     @pytest.fixture(scope="session")

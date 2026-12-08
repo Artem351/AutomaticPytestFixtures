@@ -20,6 +20,8 @@ class Stage(ABC):
     layer: ClassVar[Layer]
     params_model: ClassVar[type[StageParams]] = StageParams
     requires: ClassVar[tuple[str, ...]] = ()  # типы этапов, которые должны стоять раньше в конфиге
+    dut_types: ClassVar[tuple[str, ...]] = ()  # с какими dut.type работает этап; пусто - с любым
+    unique: ClassVar[bool] = False            # этап может стоять в конфиге только один раз
 
     def __init__(self, params: StageParams, log: RunLog):
         self.params = params

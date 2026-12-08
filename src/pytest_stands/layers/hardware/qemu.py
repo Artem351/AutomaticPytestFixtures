@@ -30,6 +30,8 @@ class QemuStage(Stage):
 
     layer = Layer.hardware
     params_model = QemuParams
+    dut_types = ("qemu",)
+    unique = True  # у каждого запуска один рабочий диск qemu-work.qcow2
 
     def __init__(self, params, log):
         super().__init__(params, log)
