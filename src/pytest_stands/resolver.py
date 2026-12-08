@@ -17,13 +17,13 @@ class PlanError(Exception):
 @dataclass(frozen=True)
 class PlannedStage:
     index: int
-    stInfo: type[Stage] # information about stage
+    cls: type[Stage]
     params: StageParams
     name: str  # ключ в фикстуре stands
 
     @property
     def fixture_name(self) -> str:
-        return f"stage_{self.index}_{self.stInfo.name}"
+        return f"stage_{self.index}_{self.cls.name}"
 
 
 def build_plan(config: Config) -> list[PlannedStage]:
@@ -60,7 +60,7 @@ def build_plan(config: Config) -> list[PlannedStage]:
         names.add(name)
         seen.add(st.type)
         if params is not None:
-            plan.append(PlannedStage(index=i, stInfo=st_info, params=params, name=name))
+            plan.append(PlannedStage(index=i, cls=st_info, params=params, name=name))
 
     # dut.type, под который есть свои этапы, требует хотя бы один из них
     owners = [n for n in stage_names() if config.dut.type in get_stage(n).dut_types]

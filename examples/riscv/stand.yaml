@@ -1,0 +1,15 @@
+dut:
+  type: bpi-f3
+
+stages:
+  - layer: hardware
+    type: serial_console
+    name: dut_shell
+    params:
+      port: /dev/cu.usbserial-0001
+      baudrate: 115200
+      command_timeout: 45
+
+tests:
+  - examples/riscv/test_stress_ng.py::test_riscv64
+  - examples/riscv/test_stress_ng.py::test_stress_ng_cpu
