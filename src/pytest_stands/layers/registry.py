@@ -32,6 +32,7 @@ def load_builtin_and_plugins() -> None:
     """Импорт встроенных этапов и этапов из сторонних пакетов."""
     from .hardware import mock_power  # noqa: F401
     from .hardware import qemu  # noqa: F401
+    from .hardware import serial_console  # noqa: F401
     from .linux import mock_linux  # noqa: F401
 
     for ep in entry_points(group=ENTRY_POINT_GROUP):
