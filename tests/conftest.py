@@ -1,3 +1,5 @@
+"""Provide subprocess test fixtures."""
+
 import socketserver
 import threading
 import time
@@ -7,12 +9,18 @@ import pytest
 pytest_plugins = ["pytester"]
 
 
+@pytest.fixture(autouse=True)
+def pytester_output_encoding(monkeypatch):
+    """Use the same encoding as pytester when it reads subprocess output."""
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+
+
 class FakeConsole:
     """Консоль DUT для тестов: TCP-сервер, который ведёт себя как shell с эхом и отвечает по таблице команд.
 
     Команды в строке разделяются "; ". echo понимает $? и снимает кавычки, sleep зависает до Ctrl-C,
-    poweroff закрывает соединение. 
-    
+    poweroff закрывает соединение.
+
     Остальное берётся из commands: {команда: (вывод, код[, задержка])}.
     """
 

@@ -78,4 +78,45 @@ def test_all_errors_reported_at_once(tmp_path):
     text = BASE.replace("count: 2", "count: many").replace("params: {file_name: image.qcow2}", "params: {}")
     with pytest.raises(PlanError) as e:
         plan_of(tmp_path, text)
-    assert "count" in str(e.value) and "file_name" in str(e.value)
+        assert "count" in str(e.value) and "file_name" in str(e.value)
+        
+        
+SERVICES = """
+dut: {type: mock}
+stages:
+  - {layer: hardware, type: mock_power}
+  - {layer: linux, type: mock_linux, params: {file_name: a}}
+  - {layer: linux, type: mock_service, __WEB__params: {name: web}}
+  - {layer: linux, type: mock_service, __DB__params: {name: db}}
+tests: [tests/test_x.py::test_a]
+"""
+
+
+def test_same_stage_type_twice_needs_names(tmp_path):
+    text = SERVICES.replace("__WEB__", "").replace("__DB__", "")
+    with pytest.raises(PlanError, match="имя 'mock_service' уже занято"):
+        plan_of(tmp_path, text)
+
+
+def test_same_stage_type_twice_with_names(tmp_path):
+    text = SERVICES.replace("__WEB__", "name: web, ").replace("__DB__", "name: db, ")
+    plan = plan_of(tmp_path, text)
+    assert [p.name for p in plan] == ["mock_power", "mock_linux", "web", "db"]
+
+
+def test_stage_requires_its_dut_type(tmp_path):
+    base = tmp_path / "base.raw"
+    base.touch()
+    text = f"""
+dut: {{type: mock}}
+stages:
+  - {{layer: hardware, type: qemu, params: {{base_image: '{base.as_posix()}', base_format: raw}}}}
+tests: [tests/test_x.py::test_a]
+"""
+    with pytest.raises(PlanError, match="требует dut.type: qemu"):
+        plan_of(tmp_path, text)
+
+
+def test_dut_type_requires_its_stage(tmp_path):
+    with pytest.raises(PlanError, match=r"dut.type: qemu требует один из этапов: \['qemu'\]"):
+        plan_of(tmp_path, BASE.replace("dut: {type: mock}", "dut: {type: qemu}"))

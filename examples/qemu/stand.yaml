@@ -1,0 +1,12 @@
+dut:
+  type: qemu
+
+stages:
+  - layer: hardware
+    type: qemu
+    params:
+      base_image: linux.qcow2
+      base_format: qcow2
+
+tests:
+  - examples/qemu/test_console.py::test_guest_serial_output
