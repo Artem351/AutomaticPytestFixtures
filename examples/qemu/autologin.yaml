@@ -1,0 +1,18 @@
+dut:
+  type: qemu
+
+stages:
+  - layer: hardware
+    type: qemu
+    params:
+      base_image: linux.qcow2
+      base_format: qcow2
+      ready_text: "root@linux:~#"  # Замените на приглашение оболочки своего образа.
+bindings: {shell: qemu}
+timeouts: {command: 120}
+
+tests:
+  - examples/qemu/test_console.py::test_kernel_is_linux
+  - examples/qemu/test_console.py::test_file_roundtrip
+  - examples/qemu/test_console.py::test_exit_code_is_reported
+  - examples/tests/test_inventory.py::test_inventory

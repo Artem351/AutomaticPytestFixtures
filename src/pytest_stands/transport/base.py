@@ -68,13 +68,18 @@ class Tty(ABC):
         self._check_open()
         regex = pattern if isinstance(pattern, re.Pattern) else re.compile(re.escape(pattern))
         deadline = self._deadline(timeout)
+        first_read = True
         while True:
             match = regex.search(self._buffer)
             if match:
                 data = bytes(self._buffer[:match.end()])
                 del self._buffer[:match.end()]
                 return data
+            # Allow one nonblocking poll for timeout=0, even when data keeps arriving.
+            if not first_read and deadline is not None and time.monotonic() >= deadline:
+                raise TtyTimeout(f"нужные данные не пришли за {timeout} с")
             self._fill(deadline, timeout)
+            first_read = False
 
     def __enter__(self) -> "Tty":
         if not self._opened:

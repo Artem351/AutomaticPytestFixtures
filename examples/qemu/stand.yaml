@@ -7,6 +7,16 @@ stages:
     params:
       base_image: linux.qcow2
       base_format: qcow2
+  - layer: linux
+    type: console_login
+    inputs: {console: qemu}
+    params:
+      user: root
+      password_env: DUT_PASSWORD
+
+bindings: {shell: console_login}
 
 tests:
-  - examples/qemu/test_console.py::test_guest_serial_output
+  - examples/qemu/test_console.py::test_kernel_is_linux
+  - examples/qemu/test_console.py::test_file_roundtrip
+  - examples/qemu/test_console.py::test_exit_code_is_reported

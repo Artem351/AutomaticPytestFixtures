@@ -1,0 +1,14 @@
+dut: {type: bpi-f3}
+stages:
+  - layer: hardware
+    type: serial_console
+    name: uart
+    retries: 1
+    params: {port: /dev/cu.usbserial-0001, baudrate: 115200}
+bindings: {shell: uart}
+
+tests:
+  - examples/qemu/test_console.py::test_kernel_is_linux
+  - examples/qemu/test_console.py::test_file_roundtrip
+  - examples/qemu/test_console.py::test_exit_code_is_reported
+  - examples/tests/test_inventory.py::test_inventory

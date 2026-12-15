@@ -24,10 +24,11 @@ class FakeConsole:
     Остальное берётся из commands: {команда: (вывод, код[, задержка])}.
     """
 
-    def __init__(self, commands=None, echo=True):
+    def __init__(self, commands=None, echo=True, newline="\r\n"):
         self.commands = {"true": ("", 0), "false": ("", 1)}
         self.commands.update(commands or {})
         self.echo = echo
+        self.newline = newline
         self.received = bytearray()
 
         console = self
@@ -70,7 +71,7 @@ class FakeConsole:
             text = line.decode()
             line.clear()
             if self.echo:
-                conn.sendall(text.encode() + b"\r\n")
+                conn.sendall((text + self.newline).encode())
             if hanging:
                 continue  # команда ещё выполняется, ввод не читается
             for part in text.split("; "):
@@ -83,7 +84,7 @@ class FakeConsole:
                     return
                 output, last_code, delay = result
                 time.sleep(delay)
-                conn.sendall(output.replace("\n", "\r\n").encode())
+                conn.sendall(output.replace("\n", self.newline).encode())
             if not hanging:
                 conn.sendall(b"$ ")
 
@@ -104,8 +105,8 @@ class FakeConsole:
 def console():
     started = []
 
-    def make(commands=None, echo=True):
-        c = FakeConsole(commands, echo)
+    def make(commands=None, echo=True, newline="\r\n"):
+        c = FakeConsole(commands, echo, newline)
         started.append(c)
         return c
 

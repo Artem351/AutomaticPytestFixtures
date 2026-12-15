@@ -1,0 +1,6 @@
+# Этап питания не предоставляет shell. Ошибка до начала подготовки.
+dut: {type: mock}
+stages:
+  - {layer: hardware, type: mock_power}
+bindings: {shell: mock_power}
+tests: [examples/qemu/test_console.py::test_kernel_is_linux]

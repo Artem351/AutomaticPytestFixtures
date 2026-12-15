@@ -1,0 +1,11 @@
+# Ожидается ошибка подготовки, затем очистка в обратном порядке.
+dut: {type: mock}
+stages:
+  - {layer: hardware, type: mock_power}
+  - {layer: linux, type: mock_linux, params: {file_name: demo.qcow2}}
+  - layer: linux
+    type: mock_service
+    params: {name: network, fail_setup: true}
+tests:
+  - examples/tests/test_basic.py::test_first
+  - examples/tests/test_basic.py::test_second
