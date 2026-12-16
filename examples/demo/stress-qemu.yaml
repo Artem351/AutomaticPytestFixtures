@@ -1,0 +1,15 @@
+dut: {type: qemu}
+stages:
+  - layer: hardware
+    type: qemu
+    params:
+      base_image: linux.qcow2  # x86_64 Linux, serial console on ttyS0
+      base_format: qcow2
+      memory_mib: 1024
+  - layer: linux
+    type: console_login
+    inputs: {console: qemu}
+    params: {user: root, password_env: DUT_PASSWORD}
+bindings: {shell: console_login}
+tests:
+  - examples/demo/test_cpu_smoke.py::test_cpu_smoke

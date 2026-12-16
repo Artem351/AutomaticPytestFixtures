@@ -1,0 +1,13 @@
+# Use the actual prompt of the guest after autologin on ttyS0.
+dut: {type: qemu}
+stages:
+  - layer: hardware
+    type: qemu
+    params:
+      base_image: linux.qcow2
+      base_format: qcow2
+      memory_mib: 1024
+      ready_text: "root@linux:~#"
+bindings: {shell: qemu}
+tests:
+  - examples/demo/test_cpu_smoke.py::test_cpu_smoke
