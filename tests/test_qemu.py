@@ -1,6 +1,7 @@
-"""Check the QEMU plan, process lifecycle, and byte transport."""
+"""Check the QEMU plan, process lifecycle, and shell on the serial console."""
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import Mock
@@ -11,7 +12,6 @@ from pytest_stands.config import ConfigError, load_config
 from pytest_stands.layers.hardware import qemu
 from pytest_stands.layers.registry import load_builtin_and_plugins
 from pytest_stands.plugin import StandsRuntime
-from pytest_stands.pty_transport import PtyTransport
 from pytest_stands.resolver import PlanError, build_plan
 from pytest_stands.runlog import RunLog
 
@@ -64,8 +64,8 @@ def test_qemu_uses_overlay_and_cleans_up_process(tmp_path, monkeypatch):
     log = RunLog(tmp_path / "artifacts")
     stage = qemu.QemuStage(qemu.QemuParams(base_image=base, base_format="raw"), log)
     slave = os.open(os.devnull, os.O_RDWR)
-    stage.transport = Mock()
-    stage.transport.open.return_value = slave
+    stage.transport = Mock(slave=slave)
+    stage.transport.close_slave.side_effect = lambda: os.close(slave)
     monkeypatch.setattr(qemu.os, "openpty", Mock(), raising=False)
     monkeypatch.setattr(qemu.shutil, "which", lambda name: name)
     create_image = Mock()
@@ -89,6 +89,8 @@ def test_qemu_uses_overlay_and_cleans_up_process(tmp_path, monkeypatch):
         with pytest.raises(OSError):
             os.fstat(slave)
         assert base.read_bytes() == b"base"
+        assert stage.shell.tty is stage.transport
+        assert stage.shell.timeout == 30.0
     finally:
         stage.teardown()
     process.terminate.assert_called_once()
@@ -108,21 +110,26 @@ def test_work_disk_is_removed_only_after_success(tmp_path, status):
     assert disk.exists() == (status == pytest.ExitCode.TESTS_FAILED)
 
 
-@pytest.mark.skipif(not hasattr(os, "openpty"), reason="requires a POSIX PTY")
-def test_pty_transports_raw_bytes_and_reports_timeout():
-    """Preserve bytes in both directions and report timeout and EOF."""
-    transport = PtyTransport()
-    slave = transport.open()
+@pytest.mark.skipif(not hasattr(os, "openpty") or shutil.which("sh") is None,
+                    reason="requires a POSIX PTY and sh")
+def test_qemu_shell_runs_commands_on_serial_console(tmp_path, monkeypatch):
+    """Run commands through the shell that the stage opens on the guest console."""
+    base = tmp_path / "base.raw"
+    base.touch()
+    guest = tmp_path / "qemu-system-x86_64"
+    guest.write_text("#!/bin/sh\nexec sh\n", encoding="utf-8")
+    guest.chmod(0o755)
+    monkeypatch.setattr(qemu.shutil, "which",
+                        lambda name: str(guest) if name == "qemu-system-x86_64" else name)
+    monkeypatch.setattr(qemu.subprocess, "run", Mock())
+    params = qemu.QemuParams(base_image=base, base_format="raw", command_timeout=5)
+    stage = qemu.QemuStage(params, RunLog(tmp_path / "artifacts"))
+
+    stage.setup()
     try:
-        with pytest.raises(TimeoutError):
-            transport.read(timeout=0.01)
-        os.write(slave, b"boot\n")
-        assert transport.read(timeout=1) == b"boot\n"
-        assert transport.write(b"\x03\r", timeout=1) == 2
-        assert os.read(slave, 2) == b"\x03\r"
+        result = stage.shell.run("echo hi")
+        assert result.output == "hi\n" and result.ok
+        assert stage.shell.run("false").exit_code == 1
     finally:
-        os.close(slave)
-        try:
-            assert transport.read(timeout=1) == b""
-        finally:
-            transport.close()
+        stage.teardown()
+    assert not stage.transport.is_open

@@ -6,6 +6,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
+from ..runlog import RunLog
 from ..transport import Tty, TtyClosed, TtyTimeout
 from .base import CommandResult, CommandTimeout, Process, Shell, ShellError
 
@@ -13,16 +14,22 @@ from .base import CommandResult, CommandTimeout, Process, Shell, ShellError
 class TtyShell(Shell):
     """Один tty, одна команда за раз."""
 
-    def __init__(self, tty: Tty, timeout: float = 30.0):
+    def __init__(self, tty: Tty, timeout: float = 30.0, *,
+                 log: RunLog | None = None, source: str = "tty"):
+        self.log = log
+        self.source = source
         self.tty = tty
         self.timeout = timeout
         self._process: TtyProcess | None = None
 
     def start(self, command: str) -> "TtyProcess":
-        if "\n" in command:
+        if "\n" in command or "\r" in command:
             raise ValueError("поддерживаются только однострочные команды")
         if self._process is not None:
             raise ShellError(f"предыдущая команда '{self._process.command}' ещё выполняется")
+        if self.log:
+            self.log.event("command.start", source=self.source, command=command)
+            self.log.interface(self.source, "tx", command)
         process = TtyProcess(self, command)
         self._process = process
         return process
@@ -43,7 +50,7 @@ class TtyProcess(Process):
 
         # Кавычки внутри маркера снимает shell. В эхе команды они остаются, поэтому эхо с маркером не совпадёт
         marker = uuid.uuid4().hex
-        self._begin = re.compile(rb"__BEGIN_" + marker.encode() + rb"__\r?\n")
+        self._begin = re.compile(rb"__BEGIN_" + marker.encode() + rb"__\r*\n")
         self._end = re.compile(rb"__END_" + marker.encode() + rb"_(\d+)__")
         line = f'echo __BEGIN_"{marker}"__; {command}; echo __END_"{marker}"_$?__\n'
 
@@ -81,8 +88,7 @@ class TtyProcess(Process):
         try:
             self._raw += self._shell.tty.read(timeout=timeout)
         except TtyClosed:
-            self._stopped = "оборвалась: связь с DUT потеряна"
-            self._shell._release(self)
+            self._abort("оборвалась: связь с DUT потеряна")
             raise
         if self._output_start is None:
             begin = self._begin.search(self._raw)
@@ -100,6 +106,9 @@ class TtyProcess(Process):
             started_at=self._started_at,
         )
         self._shell._release(self)
+        if self._shell.log:
+            self._shell.log.interface(self._shell.source, "rx", self._result.output)
+            self._shell.log.event("command.done", source=self._shell.source, exit_code=self._result.exit_code)
 
     def _timed_out(self, timeout: float) -> None:
         self._stop(f"прервана по тайм-ауту {timeout} с")
@@ -107,9 +116,21 @@ class TtyProcess(Process):
 
     def _stop(self, reason: str) -> None:
         # Ctrl-C прерывает всю строку, поэтому маркер конца уже не придёт
+        try:
+            self._shell.tty.write(b"\x03")
+        finally:
+            self._abort(reason)
+
+    def _abort(self, reason: str) -> None:
         self._stopped = reason
-        self._shell.tty.write(b"\x03")
         self._shell._release(self)
+        log = self._shell.log
+        if log:
+            if self._output_start is not None:
+                partial = self._decode(self._raw[self._output_start:])
+                if partial:
+                    log.interface(self._shell.source, "rx", partial)
+            log.event("command.stop", source=self._shell.source, reason=reason)
 
     def _check_stopped(self) -> None:
         if self._stopped is not None:
@@ -117,4 +138,4 @@ class TtyProcess(Process):
 
     @staticmethod
     def _decode(data: bytes) -> str:
-        return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
+        return re.sub(r"\r+\n", "\n", data.decode("utf-8", errors="replace"))

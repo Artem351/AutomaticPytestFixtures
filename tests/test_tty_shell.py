@@ -18,8 +18,8 @@ COMMANDS = {
 def make_shell(console):
     opened = []
 
-    def make(echo=True, timeout=5):
-        tty = SocketTty("127.0.0.1", console(COMMANDS, echo=echo).port)
+    def make(echo=True, timeout=5, newline="\r\n"):
+        tty = SocketTty("127.0.0.1", console(COMMANDS, echo=echo, newline=newline).port)
         tty.open()
         opened.append(tty)
         return TtyShell(tty, timeout=timeout)
@@ -44,6 +44,12 @@ def test_output_and_exit_code(shell):
 
 def test_line_endings_normalized(shell):
     assert shell.run("ls /etc").output == "hosts\npasswd\n"
+
+
+def test_lines_ending_with_double_carriage_return(make_shell):
+    shell = make_shell(newline="\r\r\n")
+    assert shell.run("ls /etc").output == "hosts\npasswd\n"
+    assert shell.run("cat /nope").exit_code == 1
 
 
 def test_output_without_trailing_newline(shell):

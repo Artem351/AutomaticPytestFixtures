@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from .config.models import Config
+from .config.models import Config, TestSelection
 from .layers.base import Stage, StageParams
 from .layers.registry import get_stage, stage_names
 
@@ -16,6 +16,8 @@ class PlanError(Exception):
 
 @dataclass(frozen=True)
 class PlannedStage:
+    inputs: dict[str, str]
+    retries: int
     index: int
     cls: type[Stage]
     params: StageParams
@@ -34,19 +36,31 @@ def build_plan(config: Config) -> list[PlannedStage]:
     names: set[str] = set()
 
     for i, st in enumerate(config.stages):
-        st_info = get_stage(st.type) #information about current stage
+        st_info = get_stage(st.type)
         if st_info is None:
             errors.append(f"этап #{i} '{st.type}': такого этапа нет. Доступны: {stage_names()}")
             continue
         if st_info.layer != st.layer:
             errors.append(f"этап #{i} '{st.type}': это слой {st_info.layer.value}, а в конфиге указан {st.layer.value}")
         try:
-            params = st_info.params_model.model_validate(st.params)
+            values = dict(st.params)
+            if "command_timeout" in st_info.params_model.model_fields and "command" in config.timeouts.model_fields_set:
+                values.setdefault("command_timeout", config.timeouts.command)
+            params = st_info.params_model.model_validate(values)
         except ValidationError as e:
             for err in e.errors():
                 loc = ".".join(str(x) for x in err["loc"]) or "params"
                 errors.append(f"этап #{i} '{st.type}', параметр {loc}: {err['msg']}")
             params = None
+        if st.retries and not st_info.retry_on:
+            errors.append(f"этап #{i} '{st.type}' не поддерживает retries")
+        for capability in st_info.needs:
+            source = st.inputs.get(capability)
+            if not source or not any(p.name == source and capability in p.cls.provides for p in plan):
+                errors.append(f"этап #{i} '{st.type}': inputs.{capability} должен указывать "
+                              f"на предыдущий этап с интерфейсом {capability}, получено {source!r}")
+        for key in st.inputs.keys() - set(st_info.needs):
+            errors.append(f"этап #{i} '{st.type}': неизвестный вход inputs.{key}")
         for req in st_info.requires:
             if req not in seen:
                 errors.append(f"этап #{i} '{st.type}' требует '{req}' раньше в списке этапов")
@@ -60,12 +74,18 @@ def build_plan(config: Config) -> list[PlannedStage]:
         names.add(name)
         seen.add(st.type)
         if params is not None:
-            plan.append(PlannedStage(index=i, cls=st_info, params=params, name=name))
+            plan.append(PlannedStage(
+                inputs=st.inputs, retries=st.retries, index=i, cls=st_info, params=params, name=name,
+            ))
 
     # dut.type, под который есть свои этапы, требует хотя бы один из них
     owners = [n for n in stage_names() if config.dut.type in get_stage(n).dut_types]
     if owners and not seen.intersection(owners):
         errors.append(f"dut.type: {config.dut.type} требует один из этапов: {owners}")
+    bindings = [config.bindings] + [t.bindings for t in config.tests if isinstance(t, TestSelection)]
+    for binding in bindings:
+        if binding.shell and not any(p.name == binding.shell and "shell" in p.cls.provides for p in plan):
+            errors.append(f"bindings.shell: этап '{binding.shell}' не предоставляет shell")
     if errors:
         raise PlanError("\n".join(errors))
     return plan

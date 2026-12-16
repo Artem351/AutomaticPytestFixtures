@@ -31,21 +31,32 @@ class StageConfig(_Strict):
     layer: Layer
     type: Identifier
     name: Identifier | None = None  # ключ в фикстуре stands; по умолчанию тип этапа
+    retries: int = Field(default=0, strict=True, ge=0, le=3)
+    inputs: dict[Identifier, Identifier] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class Bindings(_Strict):
+    shell: Identifier | None = None
+
+
+class TestSelection(_Strict):
+    nodeid: Identifier
+    bindings: Bindings = Field(default_factory=Bindings)
+
+
 class Timeouts(_Strict):
-    """Секунды. Значения по умолчанию из СРС. Пока только хранятся, принудительно не применяются."""
+    """Секунды. Лимиты этапов и команд."""
     command: Seconds = 30.0
     step: Seconds = 300.0
     cleanup: Seconds = 60.0
-    group: Seconds | None = None
 
 
 class Config(_Strict):
     dut: DutConfig
     stages: list[StageConfig] = Field(min_length=1)
-    tests: list[Identifier] = Field(min_length=1)
+    bindings: Bindings = Field(default_factory=Bindings)
+    tests: list[Identifier | TestSelection] = Field(min_length=1)
     timeouts: Timeouts = Field(default_factory=Timeouts)
 
     @model_validator(mode="after")

@@ -10,6 +10,8 @@ stages:
       baudrate: 115200
       command_timeout: 45
 
+bindings: {shell: dut_shell}
+
 tests:
   - examples/riscv/test_stress_ng.py::test_riscv64
   - examples/riscv/test_stress_ng.py::test_stress_ng_cpu

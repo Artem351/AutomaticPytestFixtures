@@ -2,13 +2,32 @@
 from __future__ import annotations
 
 import shutil
+import time
+from contextlib import contextmanager
+from types import ModuleType
 
 import pytest
 
+from . import fixtures
 from .config import ConfigError, load_config
 from .layers.registry import load_builtin_and_plugins
 from .resolver import PlanError, PlannedStage, build_plan
 from .runlog import RunLog
+
+
+@contextmanager
+def _deadline(stage, seconds):
+    """Share one monotonic budget across all attempts, without process signals."""
+    stage.deadline = time.monotonic() + seconds
+    try:
+        yield
+        stage.remaining()
+    except Exception as error:
+        if time.monotonic() >= stage.deadline:
+            raise TimeoutError(f"{stage.instance_name}: превышено {seconds} с") from error
+        raise
+    finally:
+        stage.deadline = None
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -21,6 +40,8 @@ def pytest_configure(config: pytest.Config) -> None:
     path = config.getoption("stands_config")
     if not path:
         return  # плагин установлен, но конфиг не задан: ведём себя как обычный pytest
+    if getattr(config.option, "numprocesses", None) or hasattr(config, "workerinput"):
+        raise pytest.UsageError("pytest-stands: для одного DUT нужен последовательный запуск без xdist")
     load_builtin_and_plugins()
     try:
         cfg = load_config(path)
@@ -31,8 +52,9 @@ def pytest_configure(config: pytest.Config) -> None:
     runlog = RunLog.create(config.getoption("stands_artifacts"))
     shutil.copyfile(path, runlog.directory / "config.applied.yaml")
     runtime = StandsRuntime(cfg, plan, runlog)
-    config.stash_runtime = runtime  # type: ignore[attr-defined]
+    config.stash[fixtures.RUNTIME] = runtime
     config.pluginmanager.register(runtime, "stands-runtime")
+    config.pluginmanager.register(fixtures, "stands-fixtures")
     config.pluginmanager.register(runtime.fixtures_holder, "stands-stage-fixtures")
 
 
@@ -43,56 +65,62 @@ class StandsRuntime:
         self.cfg = cfg
         self.plan = plan
         self.log = runlog
+        self.by_name = {stage.name: stage for stage in plan}
         self.stop_reason: str | None = None
-        # pytest находит фикстуры по атрибутам класса, поэтому собираем класс-держатель динамически
-        ns = {pl.fixture_name: self._make_stage_fixture(pl) for pl in plan}
-        self.fixtures_holder = type("_StageFixtures", (), ns)()
-
-    # фикстуры
+        self.fixtures_holder = ModuleType("stands_fixtures")
+        for stage in plan:
+            setattr(self.fixtures_holder, stage.fixture_name, self._make_stage_fixture(stage))
 
     def _make_stage_fixture(self, planned: PlannedStage):
         log = self.log
 
-        def _fixture(_holder):  # pytest привязывает фикстуру к объекту-держателю, первый аргумент служебный
+        def _fixture(request):
             stage = planned.cls(planned.params, log)
-            name = planned.cls.name
+            stage.instance_name = planned.name
+            for interface, source in planned.inputs.items():
+                provider = self.by_name[source]
+                stage.inputs[interface] = request.getfixturevalue(provider.fixture_name)
+            name = planned.name
             log.event("stage.setup.start", stage=name, layer=planned.cls.layer.value)
+            # Register before setup so pytest also finalizes a partially opened stage.
+            request.addfinalizer(lambda: self._cleanup(stage))
             try:
-                stage.setup()
-            except Exception as e:
-                log.event("stage.setup.failed", stage=name, error=repr(e))
-                self._cleanup(stage, name)  # этап начат: пусть откатит то, что успел изменить
+                self._setup(stage, planned.retries)
+            except Exception as error:
+                log.event("stage.setup.failed", stage=name, error=repr(error))
                 raise
             log.event("stage.setup.done", stage=name)
-            yield stage
-            self._cleanup(stage, name, raise_errors=True)
+            return stage
 
         return pytest.fixture(scope="session", name=planned.fixture_name)(_fixture)
 
-    def _cleanup(self, stage, name: str, raise_errors: bool = False) -> None:
-        self.log.event("stage.teardown.start", stage=name)
+    def _setup(self, stage, retries: int) -> None:
+        with _deadline(stage, self.cfg.timeouts.step):
+            for attempt in range(retries + 1):
+                stage.remaining()
+                try:
+                    stage.setup()
+                    return
+                except stage.retry_on as error:
+                    if attempt == retries:
+                        raise
+                    self.log.event("stage.retry", stage=stage.instance_name, retry=attempt + 1, error=repr(error))
+                    stage.teardown()
+
+    def _cleanup(self, stage) -> None:
+        name = stage.instance_name
         try:
-            stage.teardown()
+            try:
+                self.log.event("stage.teardown.start", stage=name)
+            finally:
+                with _deadline(stage, self.cfg.timeouts.cleanup):
+                    stage.teardown()
         except Exception as e:
             self.log.event("stage.teardown.failed", stage=name, error=repr(e))
             self.stop(f"ошибка очистки этапа {name}")
-            if raise_errors:
-                raise
+            raise
         else:
             self.log.event("stage.teardown.done", stage=name)
-
-    @pytest.fixture(scope="session", autouse=True)
-    def _stands_group(self, request: pytest.FixtureRequest) -> dict:
-        """Поднимает этапы строго в порядке конфига. Teardown pytest делает в обратном порядке."""
-        stages = {}
-        for planned in self.plan:
-            stages[planned.name] = request.getfixturevalue(planned.fixture_name)
-        return stages
-
-    @pytest.fixture(scope="session")
-    def stands(self, _stands_group: dict) -> dict:
-        """Подготовленные этапы по типу. Тесты работают через них, а не создают окружение сами."""
-        return _stands_group
 
     # остановка группы
 
@@ -104,18 +132,27 @@ class StandsRuntime:
     # хуки
 
     def pytest_report_header(self, config):
-        return [f"stands: этапов {len(self.plan)}, артефакты {self.log.directory}"]
+        steps = " → ".join(p.name if p.name == p.cls.name else f"{p.name} ({p.cls.name})" for p in self.plan)
+        return [f"DUT: {self.cfg.dut.type} | {steps}", f"Артефакты: {self.log.directory}"]
 
     def pytest_collection_modifyitems(self, session, config, items):
         wanted = self.cfg.tests
         chosen, used = [], set()
-        for t in wanted:
+        self.shell_sources = {}
+        for selection in wanted:
+            t = selection if isinstance(selection, str) else selection.nodeid
+            source = self.cfg.bindings.shell
+            if not isinstance(selection, str):
+                source = selection.bindings.shell or source
             matched = [it for it in items
                        if it.nodeid == t or it.nodeid.startswith(t + "[") or it.nodeid.startswith(t + "::")]
             if not matched:
                 raise pytest.UsageError(f"pytest-stands: тест из конфига не найден: {t}")
             for it in matched:
                 if id(it) not in used:
+                    if not source and "_stands_shell_source" in getattr(it, "fixturenames", ()):
+                        raise pytest.UsageError(f"pytest-stands: {it.nodeid} требует bindings.shell")
+                    self.shell_sources[it.nodeid] = source
                     used.add(id(it))
                     chosen.append(it)
         deselected = [it for it in items if id(it) not in used]
@@ -137,7 +174,9 @@ class StandsRuntime:
         if report.failed:
             self.log.event("test.failed", test=item.nodeid, when=report.when)
             self.stop(f"{item.nodeid} ({report.when}) упал")
-        elif report.when == "call":
+        elif report.skipped and self.stop_reason is None:
+            self.log.event("test.skipped", test=item.nodeid, when=report.when)
+        elif report.when == "call" and report.passed:
             self.log.event("test.passed", test=item.nodeid)
 
     def pytest_sessionfinish(self, session, exitstatus):

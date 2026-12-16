@@ -18,7 +18,7 @@ class SerialConsoleParams(StageParams):
     port: Identifier
     baudrate: int = Field(115200, strict=True, gt=0)
     write_timeout: Seconds = 5.0
-    command_timeout: Seconds = 45.0
+    command_timeout: Seconds = 30.0
 
 
 @register_stage("serial_console")
@@ -26,6 +26,8 @@ class SerialConsoleStage(Stage):
     """Открывает UART и предоставляет тестам Shell."""
 
     layer = Layer.hardware
+    retry_on = (TtyError,)
+    provides = ("console", "shell")
     params_model = SerialConsoleParams
 
     def __init__(self, params: SerialConsoleParams, log: RunLog):
@@ -39,12 +41,13 @@ class SerialConsoleStage(Stage):
         except ModuleNotFoundError as error:
             if error.name != "serial":
                 raise
-            raise TtyError("для serial_console установите пакет: pip install -e '.[serial]'") from error
+            raise RuntimeError("для serial_console установите пакет: pip install -e '.[serial]'") from error
 
         params = self.params
         self._transport = SerialTty(params.port, params.baudrate, params.write_timeout)
         self._transport.open()
-        self.shell = TtyShell(self._transport, timeout=params.command_timeout)
+        self.shell = TtyShell(self._transport, timeout=self.params.command_timeout,
+                              log=self.log, source=self.instance_name)
         self.log.event("serial.opened", port=params.port, baudrate=params.baudrate)
 
     def teardown(self) -> None:
