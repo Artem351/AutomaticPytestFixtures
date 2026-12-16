@@ -122,6 +122,19 @@ class StandsRuntime:
         else:
             self.log.event("stage.teardown.done", stage=name)
 
+    @pytest.fixture(scope="session", autouse=True)
+    def _stands_group(self, request: pytest.FixtureRequest) -> dict:
+        """Поднимает этапы строго в порядке конфига. Teardown pytest делает в обратном порядке."""
+        stages = {}
+        for planned in self.plan:
+            stages[planned.name] = request.getfixturevalue(planned.fixture_name)
+        return stages
+
+    @pytest.fixture(scope="session")
+    def stands(self, _stands_group: dict) -> dict:
+        """Подготовленные этапы по типу. Тесты работают через них, а не создают окружение сами."""
+        return _stands_group
+
     # остановка группы
 
     def stop(self, reason: str) -> None:

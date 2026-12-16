@@ -45,6 +45,8 @@ tests:
 """
 
 TESTS = """
+def test_whoami(stands):
+    result = stands["console_login"].shell.run("id -un")
 def test_whoami(shell):
     result = shell.run("id -un")
     assert result.ok and result.output.strip()
