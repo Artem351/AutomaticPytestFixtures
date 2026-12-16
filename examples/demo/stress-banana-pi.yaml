@@ -1,0 +1,11 @@
+dut: {type: bpi-f3}
+stages:
+  - layer: hardware
+    type: serial_console
+    name: uart
+    params:
+      port: COM3  # Replace with the actual USB-UART port.
+      baudrate: 115200
+bindings: {shell: uart}
+tests:
+  - examples/demo/test_cpu_smoke.py::test_cpu_smoke

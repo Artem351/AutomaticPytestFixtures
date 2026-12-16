@@ -49,6 +49,41 @@ python -m pytest examples -v --stands-config examples/stand.yaml
 CPU, объём памяти и блочные устройства. Нужны Linux с procfs, sysfs, доступ на
 запись в /tmp и стандартные команды shell.
 
+## Демо stress-ng на Banana Pi и QEMU
+
+Один и тот же `test_cpu_smoke` выводит архитектуру и запускает один CPU-воркер
+с целевой нагрузкой 10% на 2 секунды. Загрузка гостя занимает дополнительное время.
+Это быстрая проверка запуска нагрузки. Для сравнения производительности она не подходит.
+
+До демонстрации выполните `stress-ng --version` на плате и внутри гостевого Linux.
+Если нужно, установите пакет заранее (Debian/Ubuntu: `sudo apt install stress-ng`).
+Для QEMU сохраните пакет в базовом образе до запуска теста. Плагин создаёт временный
+диск без сети. Команды ниже запускайте из корня проекта после установки плагина.
+
+**Banana Pi, PowerShell.** Укажите фактический COM-порт в копии YAML.
+Оставьте оболочку Linux открытой, закройте PuTTY, чтобы освободить порт.
+
+```powershell
+python -m serial.tools.list_ports
+Copy-Item examples/demo/stress-banana-pi.yaml "$env:TEMP/banana-demo.yaml"
+notepad "$env:TEMP/banana-demo.yaml"
+python -m pytest examples/demo/test_cpu_smoke.py -v -s --stands-config "$env:TEMP/banana-demo.yaml"
+```
+
+**QEMU, Linux или WSL.** Нужны qemu-system-x86_64, qemu-img и образ
+`linux.qcow2` с консолью на ttyS0. Для входа под root в Bash выполните
+
+```bash
+read -rsp 'DUT password: ' DUT_PASSWORD
+export DUT_PASSWORD
+python -m pytest examples/demo/test_cpu_smoke.py -v -s --stands-config examples/demo/stress-qemu.yaml
+unset DUT_PASSWORD
+```
+
+Для образа с автовходом используйте `examples/demo/stress-qemu-autologin.yaml`
+и подставьте в `ready_text` приглашение оболочки гостя. Пароль не нужен.
+Метрики и код возврата смотрите в `stress-ng.log` в каталоге прогона.
+
 ## Как составить YAML
 
 ```yaml
