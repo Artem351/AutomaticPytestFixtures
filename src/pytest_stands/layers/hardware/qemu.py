@@ -32,7 +32,6 @@ class QemuStage(Stage):
     """Provide the QEMU serial console and a shell on it to tests."""
 
     layer = Layer.hardware
-    provides = ("console", "shell")
     params_model = QemuParams
     dut_types = ("qemu",)
     unique = True  # у каждого запуска один рабочий диск qemu-work.qcow2
@@ -78,6 +77,7 @@ class QemuStage(Stage):
             finally:
                 self.transport.close_slave()
         self._check_running()
+        self.shell = TtyShell(self.transport, timeout=self.params.command_timeout)
         if self.params.ready_text:
             self.transport.read_until(self.params.ready_text.encode(), timeout=self.remaining(180))
         self.shell = TtyShell(self.transport, timeout=self.params.command_timeout,

@@ -140,10 +140,11 @@ Pytest проверяет конфиг до старта виртуальной 
 Консоль гостя подключена через PTY. Этап `console_login` ждёт приглашение
 `login:` (не дольше `boot_timeout`, по умолчанию 300 с), вводит `user` и пароль
 и проверяет, что shell отвечает. Если войти не удалось, этап завершается
-ошибкой `LoginError`. Фикстура `stands` даёт:
+ошибкой `LoginError`. Фикстура `stands` даёт два объекта:
 
 - `stands["console_login"].shell` (тот же объект, что `stands["qemu"].shell`)
-  выполняет команды: `shell.run("uname -a").output`. Тайм-аут команды задаётся
+  Работает, когда в консоли уже открыта оболочка.
+  Выполняет команды: `shell.run("uname -a").output`. Тайм-аут команды задаётся
   параметром `command_timeout` этапа `qemu` (по умолчанию 30 с), при истечении
   бросается `CommandTimeout`.
 - `stands["qemu"].transport` даёт сырые байты консоли: `read(timeout=...)`,
@@ -163,6 +164,7 @@ read -rs DUT_PASSWORD
 export DUT_PASSWORD
 pytest tests/test_qemu_e2e.py -v
 ```
+
 
 ## RISC-V и stress-ng через UART
 
@@ -200,6 +202,12 @@ pytest tests/test_qemu_e2e.py -v
 сценарию, указав её тип и параметры порта в YAML. Тесты получают Shell от этапа
 с именем `dut_shell` и не открывают порт сами.
 
+
+### Docstrings and code check
+Run
+```sh
+tox -e lint 
+```
 
 ## Как добавить плату и собственный этап
 
